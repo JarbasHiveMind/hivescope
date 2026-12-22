@@ -2,7 +2,9 @@
 import json
 
 import pytest
+from cryptography.exceptions import InvalidTag
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
+from hivemind_bus_client.noise import MAX_REASSEMBLY_BYTES
 from ovos_bus_client.message import Message
 from ovos_bus_client.session import Session
 
@@ -54,6 +56,13 @@ def heard(master):
             if m.msg_type == UTTERANCE]
 
 
+def read_bus(peer):
+    """The data of the next BUS message, or None when no other arrived."""
+    while (message := peer.read()) is not None:
+        if message.msg_type == HiveMessageType.BUS:
+            return message.payload.data
+
+
 def rejections(master):
     return [r["reason"] for r in master.hm_protocol.get_recent_rejections()]
 
@@ -69,8 +78,8 @@ def test_a_raw_client_completes_the_handshake_and_talks(master, client):
     conn = master.hm_protocol.clients[master.connected_peers()[0]]
     assert conn.noise_transport.handshake_hash == client.transport.handshake_hash
     conn.send(master_bus("hello back"))
-    assert client.read().payload.data == {"utterance": "hello back"}
-    assert client.read() is None
+    assert read_bus(client) == {"utterance": "hello back"}
+    assert read_bus(client) is None
 
 
 @pytest.mark.clause("CRYPTO-1/3/2", "CRYPTO-1/3.5/5")
@@ -105,27 +114,28 @@ def test_two_connections_that_declare_one_session_are_two_peers(master, client):
     first, second = master.connected_peers()
     assert second.startswith(first)
     master.hm_protocol.clients[second].send(master_bus("for the twin"))
-    assert twin.read().payload.data == {"utterance": "for the twin"}
-    assert client.read() is None
+    assert read_bus(twin) == {"utterance": "for the twin"}
+    assert read_bus(client) is None
+    twin.cleanup()
 
 
 def test_a_wrong_password_in_message_1_is_refused(master, client):
     client.read_offer()
     client.send_noise_1(password="not-the-password-of-this-client-91")
     # XXpsk2 mixes the PSK into message 2, so the client finds out
-    with pytest.raises(Exception):
+    with pytest.raises(InvalidTag):
         client.read_noise_2()
     client.close()
     assert master.connected_peers() == []
     assert client.transport is None
 
 
-@pytest.mark.clause("CRYPTO-1/3.3/7", "CRYPTO-1/3.3/8")
+@pytest.mark.clause("CRYPTO-1/3.3/8")
 def test_a_prologue_that_differs_ends_the_handshake(master, client):
     client.read_offer()
     client.send_noise_1(prologue=b"something else")
-    with pytest.raises(Exception):
-        client.read_noise_2()
+    assert client.closed.code == 1008 and not client.frames
+    assert rejections(master) == ["noise_handshake_failed"]
 
 
 @pytest.mark.parametrize("fields, reason", [
@@ -149,18 +159,36 @@ def test_a_missing_message_3_leaves_no_session(master, client):
     assert rejections(master) == ["noise_handshake_failed"]
 
 
-@pytest.mark.clause("CRYPTO-1/3.4/6", "CRYPTO-1/3.4/7")
-def test_failed_handshakes_are_limited_for_a_window_of_time(master, client):
-    def fail():
-        client.open(master, register=False)
+def fail(master, client):
+    client.open(master)
+    client.read_offer()
+    client.send_noise_1()
+    client.read_noise_2()
+    client.send_noise_3(msg="00")
+
+
+@pytest.mark.clause("CRYPTO-1/3.4/6")
+def test_failed_handshakes_of_many_keys_are_limited_by_address(master, client):
+    with FakeClock():
+        for n in range(4):
+            attacker = RawClient(f"attacker{n}")
+            for _ in range(5):
+                fail(master, attacker)
+            attacker.cleanup()
+        client.open(master)
         client.read_offer()
         client.send_noise_1()
-        client.read_noise_2()
-        client.send_noise_3(msg="00")
+        assert client.closed == Close(1008, "too many failed handshakes")
+        client.open(master, Link(ip="10.0.0.9"))
+        client.handshake()
+        assert client.closed is None and len(master.connected_peers()) == 1
 
+
+@pytest.mark.clause("CRYPTO-1/3.4/6", "CRYPTO-1/3.4/7")
+def test_failed_handshakes_are_limited_for_a_window_of_time(master, client):
     with FakeClock() as clock:
         for _ in range(5):
-            fail()
+            fail(master, client)
         client.open(master, register=False)
         client.read_offer()
         client.send_noise_1()
@@ -201,6 +229,19 @@ def test_a_wrong_segment_order_is_fatal(master, client, frames):
     assert rejections(master) == ["invalid_noise_frame"]
 
 
+@pytest.mark.clause("WIRE-1/7/2")
+def test_a_message_that_never_ends_is_refused_at_the_byte_cap(master, client):
+    client.handshake()
+    client.send_plaintext(b"\x02" + b"x" * 65_000)
+    segments = 1
+    while client.closed is None and segments < 600:
+        client.send_plaintext(b"\x04" + b"x" * 65_000)
+        segments += 1
+    assert client.closed.code == 1008
+    assert segments == MAX_REASSEMBLY_BYTES // 65_000 + 1
+    assert rejections(master) == ["invalid_noise_frame"]
+
+
 @pytest.mark.clause("MSG-1/3/4")
 @pytest.mark.parametrize("message", [
     "not json", "[1, 2]", '{"msg_type": "no such type", "payload": {}}', b"\xff\xff",
@@ -216,9 +257,10 @@ def test_an_unreadable_message_is_dropped_and_the_session_stays(master, client, 
 def test_a_long_message_is_read_from_its_segments(master, client):
     client.handshake()
     conn = master.hm_protocol.clients[master.connected_peers()[0]]
+    assert read_bus(client) is None
     conn.send(master_bus("x" * 200_000))
     assert len(client.frames) == 4
-    assert client.read().payload.data["utterance"] == "x" * 200_000
+    assert read_bus(client) == {"utterance": "x" * 200_000}
 
 
 # --- a raw server against the real client ---
@@ -232,7 +274,7 @@ def test_a_raw_server_completes_the_handshake_and_talks(sat, server):
     assert [r.payload["data"] for r in sat.recorder.received("bus", direction="in")] \
         == [{"utterance": "hi"}]
     sat.send(Message(UTTERANCE, {"utterances": ["yes"]}))
-    assert server.read().payload.data == {"utterances": ["yes"]}
+    assert read_bus(server) == {"utterances": ["yes"]}
 
 
 def test_the_pinned_client_is_offered_kkpsk0(sat, server):
@@ -260,12 +302,10 @@ def test_another_server_at_the_same_address_is_refused(sat, server):
     impostor.cleanup()
 
 
-@pytest.mark.clause("CRYPTO-1/3.3/8")
-def test_the_client_refuses_an_offer_that_was_rewritten(sat, server):
+def test_the_client_refuses_a_server_that_does_not_know_the_password(sat, server):
     server.send_hello()
     server.send_offer()
-    server.offer["binarize"] = True     # not what the client got
-    server.read_noise_1()
+    server.read_noise_1(password="not-the-password-of-this-client-91")
     server.send_noise_2()
     assert not sat.shim.handshake_event.is_set()
     assert server.closed == Close(1000)
@@ -287,3 +327,29 @@ def test_the_client_drops_cleartext_on_a_running_session(sat, server):
     server.send_raw(json.dumps({"msg_type": "bus", "payload": {
         "type": "speak", "data": {"utterance": "forged"}, "context": {}}}))
     assert sat.recorder.received("bus", direction="in") == []
+
+
+# --- clauses that core and the client do not meet ---
+
+@pytest.mark.clause("CRYPTO-1/3.3/6")
+@pytest.mark.xfail(strict=True, reason="HiveMind-core#432")
+def test_the_server_confirms_the_handshake_with_a_hello(master, client):
+    client.handshake()
+    assert client.closed is None
+    message = client.read()
+    assert message is not None and message.msg_type == "hello"
+
+
+@pytest.mark.clause("CRYPTO-1/3.3/1")
+@pytest.mark.xfail(strict=True, reason="hivemind-websocket-client#364")
+def test_the_client_waits_for_the_confirmation_of_the_server(sat, server):
+    server.send_hello()
+    server.send_offer()
+    server.read_noise_1()
+    server.send_noise_2()
+    server.read_noise_3()
+    server.split()
+    confirmed_early = sat.shim.handshake_event.is_set()
+    server.send_session_hello()
+    assert sat.shim.handshake_event.is_set()
+    assert not confirmed_early

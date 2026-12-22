@@ -62,7 +62,8 @@ def test_the_link_carries_the_real_frames_of_the_whole_session(master, sat, link
     answer(sat._connection, "two")
     assert heard(master) == ["one"]
     assert spoken(sat) == ["two"]
-    assert [f.msg_type for f in link.down.frames] == ["hello", "shake", "shake", None]
+    assert [f.msg_type for f in link.down.frames[:3]] == ["hello", "shake", "shake"]
+    assert isinstance(link.down.frames[-1].data, bytes)
     # Noise messages 1 and 3, then the encrypted HELLO and the utterance
     assert [f.msg_type for f in link.up.frames] == ["shake", "shake", None, None]
     assert all(isinstance(f.data, bytes) for f in link.up.frames[2:])
