@@ -41,6 +41,22 @@ def test_timers_run_in_order_at_the_time_they_are_due():
     assert ran == [("early", pytest.approx(1)), ("late", pytest.approx(3))]
 
 
+def test_a_whole_wait_is_never_rounded_down(monkeypatch):
+    # (t + 30.0) - t is more or less than 30.0 for many t just below 256
+    for n in range(200):
+        ran = []
+        monkeypatch.setattr(time, "monotonic", lambda: 230 + n / 7)
+        with FakeClock() as clock:
+            began = core_protocol.time.monotonic()
+            client_protocol.threading.Timer(30, ran.append, args=("due",)).start()
+            clock.advance(29)
+            assert ran == []
+            clock.advance(1)
+            assert ran == ["due"]
+            assert core_protocol.time.monotonic() - began >= 30
+        monkeypatch.undo()
+
+
 @pytest.mark.clause("AGENT-1/5/6")
 def test_a_query_times_out_without_a_wait():
     server = RawServer()

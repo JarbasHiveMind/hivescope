@@ -1,4 +1,5 @@
 """A clock that a test moves by hand."""
+import math
 import sys
 import threading
 import time
@@ -26,7 +27,7 @@ class _Timer:
         self._call = lambda: function(*(args or []), **(kwargs or {}))
 
     def start(self) -> None:
-        self.due = self._clock.monotonic() + self.interval
+        self.due = round(self._clock._elapsed + self.interval, 6)
         self._clock.timers.append(self)
 
     def cancel(self) -> None:
@@ -58,8 +59,9 @@ class FakeClock:
     def __init__(self):
         self.timers: List[_Timer] = []
         self._elapsed = 0.0
-        self._time = time.time()
-        self._monotonic = time.monotonic()
+        # whole numbers, so that a difference of two readings is not rounded
+        self._time = float(math.ceil(time.time()))
+        self._monotonic = float(math.ceil(time.monotonic()))
         self._replaced: list = []
 
     def time(self) -> float:
@@ -70,13 +72,13 @@ class FakeClock:
 
     def advance(self, seconds: float) -> None:
         """Move the clock forward and run each timer at the time it is due."""
-        end = self._elapsed + seconds
+        end = round(self._elapsed + seconds, 6)
         while True:
             due = min(self.timers, key=lambda t: t.due, default=None)
-            if due is None or due.due - self._monotonic > end:
+            if due is None or due.due > end:
                 break
             self.timers.remove(due)
-            self._elapsed = due.due - self._monotonic
+            self._elapsed = due.due
             due._call()
         self._elapsed = end
 
