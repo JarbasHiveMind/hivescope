@@ -30,6 +30,7 @@ from dataclasses import dataclass
 import logging
 from typing import Dict, List, Optional, Tuple, Union
 
+from hivemind_bus_client.identity import NodeIdentity
 from ovos_utils.fakebus import FakeBus
 
 from hivescope.node import MasterNode, SatelliteNode
@@ -146,18 +147,20 @@ class TopologyBuilder:
 
     def add_satellite(self, name: str, upstream: Union[MasterNode, RelayNode],
                       shared_bus: bool = False,
+                      identity: Optional[NodeIdentity] = None,
                       **connect_kwargs) -> SatelliteNode:
         """
         Add a satellite that will connect to `upstream` on start_all().
 
         ``upstream`` may be a :class:`MasterNode` or a :class:`RelayNode`
         (in which case the relay's listener side is used).
-        Extra kwargs (is_admin, can_escalate, …) are forwarded to connect().
+        Extra kwargs (is_admin, can_escalate, link, …) are forwarded to connect().
+        ``identity`` is forwarded to :meth:`SatelliteNode.create`.
         shared_bus=True enables passive SHARED_BUS monitoring (slave forwards every
         internal bus message to master, which fires shared_bus_callback).
         """
         listener = self._resolve_listener(upstream)
-        node = SatelliteNode.create(name, shared_bus=shared_bus)
+        node = SatelliteNode.create(name, shared_bus=shared_bus, identity=identity)
         self._satellites[name] = node
         self._connections.append((name, listener.name, connect_kwargs))
         return node

@@ -8,6 +8,7 @@ import json
 import logging
 import threading
 from collections import deque
+from dataclasses import replace
 from typing import Any, Dict, List, Optional, Union
 from uuid import uuid4
 
@@ -93,6 +94,26 @@ def _deliver(action) -> None:
     try:
         while queue:
             queue.popleft()()
+    finally:
+        _pump.draining = False
+
+
+def _rooted(send, *args, **kwargs):
+    """Run ``send`` at once, then drain the deliveries it caused.
+
+    :func:`_deliver` would queue the call itself, and a queued send encodes
+    with the state that is current when it finally runs.
+    """
+    if getattr(_pump, "draining", False):
+        # already rooted: the frames this send triggers will queue
+        return send(*args, **kwargs)
+    _pump.draining = True
+    try:
+        result = send(*args, **kwargs)
+        queue = getattr(_pump, "queue", None)
+        while queue:
+            queue.popleft()()
+        return result
     finally:
         _pump.draining = False
 
@@ -213,6 +234,8 @@ class MasterNode:
         self.network_protocol = network_protocol
         self.hm_protocol = hm_protocol
         self.recorder = recorder
+        # server ends of the live links, for restart()
+        self._link_ends: list = []
 
     @classmethod
     def create(cls,
@@ -241,13 +264,7 @@ class MasterNode:
             db = InMemoryClientDatabase()
         agent = agent_protocol if agent_protocol is not None else TestAgentProtocol()
         binary = TestBinaryProtocol(agent_protocol=agent)
-        hm_proto = HiveMindListenerProtocol(
-            identity=identity,
-            db=db,
-            agent_protocol=agent,
-            binary_data_protocol=binary,
-            peer=f"{name}:0.0.0.0",
-        )
+        hm_proto = cls._listener(name, identity, db, agent, binary)
         # Use LoopbackNetworkProtocol (real WebSocket) if use_loopback=True,
         # otherwise use TestNetworkProtocol (in-process wiring)
         recorder = MessageRecorder(name=name)
@@ -264,6 +281,47 @@ class MasterNode:
                    agent_protocol=agent, binary_protocol=binary,
                    network_protocol=network, hm_protocol=hm_proto,
                    recorder=recorder)
+
+    @staticmethod
+    def _listener(name, identity, db, agent, binary) -> HiveMindListenerProtocol:
+        return HiveMindListenerProtocol(
+            identity=identity,
+            db=db,
+            agent_protocol=agent,
+            binary_data_protocol=binary,
+            peer=f"{name}:0.0.0.0",
+        )
+
+    def restart(self) -> None:
+        """Stop this server without a goodbye and start it again.
+
+        The database, the identity and its keys, the agent bus and the
+        recorder stay. Every connection is cut and all other state of
+        ``hm_protocol`` is gone: ``hm_protocol`` is a new object. A
+        ``LoopbackNetworkProtocol`` listens on the same port again.
+        """
+        old = self.hm_protocol
+        if old._upstream_hm is not None:
+            raise NotImplementedError("restart() of a relay is not supported")
+        sockets = getattr(self.network_protocol, "_thread", None) is not None
+        if sockets:
+            port = self.network_protocol.port
+            self.network_protocol.port = int(
+                self.network_protocol.url.rstrip("/").rsplit(":", 1)[1])
+            self.network_protocol.stop()
+        for end in list(self._link_ends):
+            end.die()
+        self.hm_protocol = self._listener(
+            self.name, self.identity, self.db,
+            self.agent_protocol, self.binary_protocol)
+        _instrument_master(self.hm_protocol, self.recorder)
+        self.network_protocol.hm_protocol = self.hm_protocol
+        for conn in list(old.clients.values()):
+            conn.disconnect(1006)
+        old.shutdown()
+        if sockets:
+            self.network_protocol.run()
+            self.network_protocol.port = port
 
     # --- satellite management ---
 
@@ -292,6 +350,29 @@ class MasterNode:
             skill_blacklist=skill_blacklist,
             intent_blacklist=intent_blacklist,
         )
+
+    def update_satellite(self, key: str, **fields) -> None:
+        """Change fields of a provisioned client, for example
+        ``can_propagate=False``, ``allowed_types=["speak"]`` or ``password=``.
+
+        The row is replaced and not changed in place, as an operator's tool
+        does it: a live connection keeps the row it cached until that expires.
+        """
+        with self.db as db:
+            row = db.get_client_by_api_key(key)
+            if row is None:
+                raise KeyError(f"no client with key {key!r}")
+            db.update_item(replace(row, metadata=dict(row.metadata), **fields))
+
+    def revoke_satellite(self, key: str) -> None:
+        """Delete a provisioned client. Its live connection stays open."""
+        with self.db as db:
+            if not db.delete_client(key):
+                raise KeyError(f"no client with key {key!r}")
+
+    def _server_end(self, link, key: str, name: str):
+        from hivescope.link import _ServerEnd
+        return _ServerEnd(self, link, key, name)
 
     # --- sending to connected satellites ---
 
@@ -370,14 +451,25 @@ class SatelliteNode:
         self._inbox: deque = deque()
         self._decode_lock = threading.Lock()
 
+        # Set by connect(link=...); every later connect() uses it again.
+        self.link = None
+
     @classmethod
     def create(cls, name: str, site_id: Optional[str] = None,
                shared_bus: bool = False,
-               bus: Optional[FakeBus] = None) -> "SatelliteNode":
+               bus: Optional[FakeBus] = None,
+               identity: Optional[NodeIdentity] = None) -> "SatelliteNode":
+        """Build a satellite.
+
+        Pass the ``identity`` of another satellite to get a second node with
+        the same access key, password, keys and pins. ``name`` and ``site_id``
+        then come from that identity.
+        """
         # Import here to avoid circular import at module level
         from hivemind_bus_client.protocol import HiveMindSlaveProtocol
 
-        identity = make_identity(name, site_id=site_id or f"{name}-site")
+        if identity is None:
+            identity = make_identity(name, site_id=site_id or f"{name}-site")
         bus = bus or FakeBus()
         recorder = MessageRecorder(name=name)
 
@@ -410,33 +502,57 @@ class SatelliteNode:
                 allowed_types: Optional[List[str]] = None,
                 msg_blacklist: Optional[List[str]] = None,
                 skill_blacklist: Optional[List[str]] = None,
-                intent_blacklist: Optional[List[str]] = None):
+                intent_blacklist: Optional[List[str]] = None,
+                link=None,
+                register: bool = True,
+                expect_handshake: bool = True):
         """
         Wire this satellite to master in-process and complete the handshake.
         After this call the satellite is fully connected and crypto is active.
+
+        ``link`` is a :class:`hivescope.link.Link`. It puts the real client
+        and every raw frame of both directions on that link, and stays in use
+        for later calls. ``register=False`` leaves the row of this client in
+        the master's database as it is. ``expect_handshake=False`` returns
+        instead of raising when the handshake did not complete.
         """
         # Store master reference BEFORE connect_satellite so that send()
         # works during the synchronous handshake exchange that follows.
         self._master = master
 
-        master.register_satellite(
-            key=self.identity.access_key,
-            password=self.identity.password,
-            is_admin=is_admin,
-            can_escalate=can_escalate,
-            can_propagate=can_propagate,
-            can_broadcast=can_broadcast,
-            allowed_types=allowed_types,
-            msg_blacklist=msg_blacklist,
-            skill_blacklist=skill_blacklist,
-            intent_blacklist=intent_blacklist,
-        )
+        if register:
+            master.register_satellite(
+                key=self.identity.access_key,
+                password=self.identity.password,
+                is_admin=is_admin,
+                can_escalate=can_escalate,
+                can_propagate=can_propagate,
+                can_broadcast=can_broadcast,
+                allowed_types=allowed_types,
+                msg_blacklist=msg_blacklist,
+                skill_blacklist=skill_blacklist,
+                intent_blacklist=intent_blacklist,
+            )
+
+        self.link = link or self.link
+        if self.link is not None:
+            self._connect_over_link(master)
+            # a RawServer does its half of the handshake after this call
+            if (expect_handshake and isinstance(master, MasterNode)
+                    and not self.shim.handshake_event.is_set()):
+                raise RuntimeError(
+                    f"Handshake did not complete for satellite {self.name!r}: "
+                    f"{self.link.connection.closes}")
+            return
 
         # connect_satellite sets self._connection and calls handle_new_client;
         # the handshake completes synchronously inside that call. Route it
         # through the delivery pump so it roots outside any send_message, the
         # same as every other traffic-generating entry point.
         _deliver(lambda: master.network_protocol.connect_satellite(satellite=self))
+
+        if not expect_handshake:
+            return
 
         # For RSA-only mode (no password), slave never calls start_handshake
         # automatically — do it here as the real client would via wait_for_handshake.
@@ -449,6 +565,26 @@ class SatelliteNode:
                 "Ensure the satellite has a password set (password-based handshake) "
                 "or that it is a v3-capable client (Noise handshake is always on)."
             )
+
+    def _connect_over_link(self, master) -> None:
+        from hivescope.link import WireClient, _ClientEnd
+
+        if not isinstance(self.shim, WireClient):
+            self.shim = WireClient(self, self.link.host)
+            self.slave_protocol.hm = self.shim
+            self.slave_protocol.internal_protocol.hm_bus = self.shim
+        client = self.shim
+        client.config = client.config._replace(host=self.link.host)
+        client.key = self.identity.access_key
+        client.password = self.identity.password
+
+        def _open():
+            connection = self.link._open(
+                _ClientEnd(self),
+                master._server_end(self.link, client.key, self.identity.name))
+            self._connection = connection.conn
+
+        _deliver(_open)
 
     def wait_for_handshake(self, timeout: float = 5.0) -> bool:
         """Block until the handshake completes; return True if it did.
@@ -480,6 +616,9 @@ class SatelliteNode:
         §3.5 requires the pin to hold across handshakes. A caller that clears
         the pin to make a reconnect work is testing XXpsk2 twice.
         """
+        if self.link is not None:
+            _deliver(self.shim.client.close)
+            return
         if self._connection and self._master:
             self._master.hm_protocol.handle_client_disconnected(self._connection)
         self._forget_session()
@@ -534,6 +673,12 @@ class SatelliteNode:
                                site_id=self.identity.site_id or "unknown")
                 message.context["session"] = sess.serialize()
             message = HiveMessage(HiveMessageType.BUS, payload=message)
+        if self.link is not None:
+            if not self.shim.connected_event.is_set():
+                raise RuntimeError(
+                    f"Satellite {self.name!r} is not connected to any master.")
+            self.shim.emit(message)
+            return
         # Guard BEFORE recording: a send that never happened must not appear
         # in the recorder as an outbound message.
         if self._master is None or self._connection is None:
@@ -773,18 +918,7 @@ def _instrument_master(hm_proto: HiveMindListenerProtocol,
         _orig_send = client.send
 
         def _pumped_send(*args, **kwargs):
-            if getattr(_pump, "draining", False):
-                # already rooted: the frames this send triggers will queue
-                return _orig_send(*args, **kwargs)
-            _pump.draining = True
-            try:
-                result = _orig_send(*args, **kwargs)
-                queue = getattr(_pump, "queue", None)
-                while queue:
-                    queue.popleft()()
-                return result
-            finally:
-                _pump.draining = False
+            return _rooted(_orig_send, *args, **kwargs)
 
         client.send = _pumped_send
         _orig_new_client(client)

@@ -73,6 +73,7 @@ addopts = "--strict-config"
 timeout = 30
 markers = [
     "slow: slow tests that may take longer",
+    "clause(*ids): ids of the specification clauses that the test proves",
 ]
 
 [tool.setuptools.dynamic]

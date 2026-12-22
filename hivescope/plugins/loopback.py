@@ -79,6 +79,12 @@ class LoopbackNetworkProtocol(NetworkProtocol):
     #: of allowing that race — build topologies with a single loopback floor
     #: per test, or run conflicting floors sequentially.
     min_protocol_version: int = field(default=1)
+    #: Port to listen on; 0 lets the OS choose a free one.
+    port: int = field(default=0)
+    #: A :class:`hivescope.link.Link` that every frame of every client then
+    #: crosses. Its frame faults, ``close``, ``cut`` and ``stall`` work here;
+    #: ``half_open`` needs the in-process link.
+    link: Optional[Any] = field(default=None)
 
     @property
     def url(self) -> str:
@@ -252,7 +258,7 @@ class LoopbackNetworkProtocol(NetworkProtocol):
         server = await websockets.asyncio.server.serve(
             handler,
             "127.0.0.1",
-            0,  # Random OS-assigned port
+            self.port,
         )
 
         # Extract the actual port and set URL
@@ -358,6 +364,36 @@ class LoopbackNetworkProtocol(NetworkProtocol):
             """Signal the async sender to close the WebSocket with this code/reason."""
             loop.call_soon_threadsafe(aqueue.put_nowait, ("disconnect", (code, reason)))
 
+        def receive(message):
+            """Decode one frame from the client and hand it to the protocol."""
+            try:
+                decoded = conn.decode(message)
+                # None: a segment of a longer message, or a dropped frame
+                if decoded is not None:
+                    self.hm_protocol.handle_message(decoded, conn)
+            except Exception as e:
+                _LOG.warning(f"Failed to decode message from {name}: {e}")
+                # Mirror SatelliteNode._receive_raw: surface the cause in
+                # the recorder so a wait_for() fails with the decode error
+                # instead of burning its whole timeout.
+                if self.recorder is not None:
+                    self.recorder.record("in", "_decode_error",
+                                         {"error": str(e), "client": name},
+                                         conn.peer)
+
+        send_msg, on_frame = sync_send, receive
+        if self.link is not None:
+            from hivescope.link import SocketConnection
+            crossing = SocketConnection(self.link, loop, websocket,
+                                        to_client=sync_send, to_server=receive,
+                                        disconnect=sync_disconnect)
+
+            def send_msg(payload, is_bin=False):
+                self.link.down.send(payload, crossing)
+
+            def on_frame(message):
+                self.link.up.send(message, crossing)
+
         async def message_sender():
             """Async task: reads from queue and sends to WebSocket."""
             close_code, close_reason = 1000, ""
@@ -381,7 +417,7 @@ class LoopbackNetworkProtocol(NetworkProtocol):
         conn = HiveMindClientConnection(
             key=key,
             name=name,
-            send_msg=sync_send,
+            send_msg=send_msg,
             disconnect=sync_disconnect,
             sess=Session(session_id="default"),  # Re-assigned after HELLO from satellite
             hm_protocol=self.hm_protocol,
@@ -403,6 +439,9 @@ class LoopbackNetworkProtocol(NetworkProtocol):
             node_type=HiveMindNodeType.NODE,
         )
 
+        if self.link is not None:
+            crossing.conn = conn
+
         # Track this client, its socket and its handler task, so stop() can
         # close it and let this coroutine's finally block run.
         self._clients.append(conn)
@@ -420,18 +459,7 @@ class LoopbackNetworkProtocol(NetworkProtocol):
 
             # Process incoming messages from WebSocket
             async for message in websocket:
-                try:
-                    decoded = conn.decode(message)
-                    self.hm_protocol.handle_message(decoded, conn)
-                except Exception as e:
-                    _LOG.warning(f"Failed to decode message from {name}: {e}")
-                    # Mirror SatelliteNode._receive_raw: surface the cause in
-                    # the recorder so a wait_for() fails with the decode error
-                    # instead of burning its whole timeout.
-                    if self.recorder is not None:
-                        self.recorder.record("in", "_decode_error",
-                                             {"error": str(e), "client": name},
-                                             conn.peer)
+                on_frame(message)
 
             _LOG.info(f"Client {name} disconnected (WebSocket closed)")
 

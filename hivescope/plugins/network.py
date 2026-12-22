@@ -17,6 +17,27 @@ if TYPE_CHECKING:
     from hivescope.node import SatelliteNode
 
 
+def build_connection(hm_protocol, user, key: str, name: str,
+                     send_msg, disconnect) -> HiveMindClientConnection:
+    """The connection object for ``user``, the database row of ``key``.
+
+    Mirrors ``HiveMindTornadoWebSocket.open()``. ``user`` is None for a key
+    that has no row; such a connection holds no grant.
+    """
+    grants = {} if user is None else dict(
+        pswd_handshake=PasswordHandShake(user.password) if user.password else None,
+        is_admin=user.is_admin,
+        can_escalate=user.can_escalate,
+        can_propagate=user.can_propagate,
+        can_broadcast=user.can_broadcast,
+        allowed_types=list(user.allowed_types or []),
+    )
+    return HiveMindClientConnection(
+        key=key, name=name, send_msg=send_msg, disconnect=disconnect,
+        sess=Session(session_id="default"),  # re-assigned by the peer's HELLO
+        hm_protocol=hm_protocol, node_type=HiveMindNodeType.NODE, **grants)
+
+
 @dataclass
 class TestNetworkProtocol(NetworkProtocol):
     config: Dict[str, Any] = field(default_factory=dict)
@@ -50,26 +71,9 @@ class TestNetworkProtocol(NetworkProtocol):
                 "Call master.register_satellite() before connecting."
             )
 
-        conn = HiveMindClientConnection(
-            key=key,
-            name=satellite.identity.name,
-            send_msg=satellite._receive_raw,
-            disconnect=satellite._on_disconnect,
-            sess=Session(session_id="default"),  # re-assigned after HELLO from satellite
-            hm_protocol=hm_proto,
-            # populate from DB entry (mirrors what HiveMindTornadoWebSocket.open() does)
-            # crypto_key is no longer a HiveMindClientConnection field under
-            # v3-Noise-only — the Noise handshake is the sole transport-crypto
-            # layer, so a pre-shared crypto_key is never forwarded to core.
-            pswd_handshake=(PasswordHandShake(db_client.password)
-                            if db_client.password else None),
-            is_admin=db_client.is_admin,
-            can_escalate=db_client.can_escalate,
-            can_propagate=db_client.can_propagate,
-            can_broadcast=db_client.can_broadcast,
-            allowed_types=list(db_client.allowed_types or []),
-            node_type=HiveMindNodeType.NODE,
-        )
+        conn = build_connection(hm_proto, db_client, key, satellite.identity.name,
+                                send_msg=satellite._receive_raw,
+                                disconnect=satellite._on_disconnect)
 
         # Must be stored BEFORE handle_new_client so satellite.send() (used
         # during the synchronous handshake exchange) can reach the connection.
