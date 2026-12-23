@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.1a1](https://github.com/JarbasHiveMind/hivescope/tree/0.9.1a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivescope/compare/0.9.0a1...0.9.1a1)
+
+**Merged pull requests:**
+
+- fix: record bus\_inject when the message reaches the agent bus [\#102](https://github.com/JarbasHiveMind/hivescope/pull/102) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.9.0a1](https://github.com/JarbasHiveMind/hivescope/tree/0.9.0a1) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivescope/compare/0.8.14a1...0.9.0a1)
