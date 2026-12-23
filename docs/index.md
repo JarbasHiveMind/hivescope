@@ -13,7 +13,7 @@ The entire simulation runtime lives in `hivescope/`: topology builder, node type
 | Class | Purpose | Source |
 |---|---|---|
 | `TopologyBuilder` | Assembles and lifecycle-manages a test topology | `hivescope/topology.py` |
-| `MasterNode` | Hub node. Holds database, recorder, HiveMind listener protocol | `hivescope/node.py` |
+| `MasterNode` | Server node. Holds database, recorder, HiveMind listener protocol | `hivescope/node.py` |
 | `SatelliteNode` | Client node. Connects upstream, sends/receives HiveMessages | `hivescope/node.py` |
 | `RelayNode` | Dual-role node (master downstream, satellite upstream) | `hivescope/topology.py` |
 | `MessageRecorder` | Records all inbound/outbound HiveMessages for a node | `hivescope/recorder.py` |
@@ -23,6 +23,9 @@ The entire simulation runtime lives in `hivescope/`: topology builder, node type
 | `TestBinaryProtocol` | Binary protocol stub. Records binary messages, no-op processing | `hivescope/plugins/binary.py` |
 | `TestNetworkProtocol` | In-process network protocol, no sockets | `hivescope/plugins/network.py` |
 | `OvoscopeAgentProtocol` | Agent protocol backed by a live MiniCroft (requires `[ovos]` extra) | `hivescope/plugins/ovoscope_agent.py` |
+| `Link` | The path between a satellite and a server. Loses, changes and replays frames, and breaks the connection. See [faults.md](faults.md) | `hivescope/link.py` |
+| `RawClient`, `RawServer` | Peers that break a rule of the protocol. See [faults.md](faults.md) | `hivescope/raw.py` |
+| `FakeClock` | Moves the time of hivemind-core and hivemind-bus-client. See [faults.md](faults.md) | `hivescope/clock.py` |
 
 ## TopologyBuilder
 
@@ -63,7 +66,7 @@ The entire simulation runtime lives in `hivescope/`: topology builder, node type
 
 | Method / Attribute | Notes |
 |---|---|
-| `connect(master, is_admin=False, can_escalate=True, can_propagate=True, can_broadcast=True, allowed_types=None, msg_blacklist=None, skill_blacklist=None, intent_blacklist=None)` | Connects to a MasterNode and runs the handshake synchronously. Raises `RuntimeError` if the handshake does not complete. There is no `timeout` kwarg. To wait for a handshake that completes asynchronously (loopback mode), use `wait_for_handshake(timeout)` below |
+| `connect(master, is_admin=False, can_escalate=True, can_propagate=True, can_broadcast=True, allowed_types=None, msg_blacklist=None, skill_blacklist=None, intent_blacklist=None, link=None, register=True, expect_handshake=True)` | Connects to a MasterNode and runs the handshake synchronously. Raises `RuntimeError` if the handshake does not complete, and returns instead with `expect_handshake=False`. `link` is a `Link` that carries each frame of both directions in its wire form; later calls use it again. `register=False` leaves the database row of the client as it is. There is no `timeout` kwarg. To wait for a handshake that completes asynchronously (loopback mode), use `wait_for_handshake(timeout)` below |
 | `wait_for_handshake(timeout=5.0)` | Blocks until the handshake completes. Returns `True` if it did, `False` on timeout |
 | `disconnect()` | Disconnect cleanly |
 | `send(message)` | Send a `HiveMessage` or `Message` upstream |
@@ -73,6 +76,8 @@ The entire simulation runtime lives in `hivescope/`: topology builder, node type
 | `recorder` | `MessageRecorder` for all inbound/outbound HiveMessages |
 | `shim.crypto_key` | Negotiated session key (set after handshake). Lives on the `InProcessHiveShim`, not directly on `SatelliteNode` |
 | `shim.password` | The password `InProcessHiveShim` reports for the link to the master — read off the node's identity, since the shim has no separate credential store. Needed because the protocol now reads credentials off the client object, not off the node identity |
+
+Without a link, a message from a satellite to its server skips the encoder and the decoder, and the server gets the sender's own object. A test that compares what arrived with what it sent then compares an object with itself. Use a `Link`, or compare with a deep copy made before the send. See [Faults, broken peers and time](faults.md).
 
 ## RelayNode
 
@@ -219,6 +224,7 @@ All functions return a fully wired (not yet started) `TopologyBuilder`.
 ## Contents
 
 - [Installation & Quick Start](../README.md)
+- [Faults, broken peers and time](faults.md)
 - [Assertion Helpers](#assertion-helpers)
 - [Preset Scenarios](#preset-scenarios)
 - [Pytest Fixtures](#pytest-fixtures)

@@ -148,6 +148,17 @@ for msg in master_node.recorder.messages:
     print(msg.direction, msg.msg_type, msg.peer)
 ```
 
+### Faults, broken peers and time
+
+A `Link` between a satellite and its server loses, changes, reorders or replays a
+frame, and cuts the connection. `RawClient` and `RawServer` play a peer that breaks a
+rule. `FakeClock` moves the time. See [docs/faults.md](docs/faults.md).
+
+Without a link, a message from a satellite to its server skips the encoder and the
+decoder, and the server gets the sender's own object. A test that compares what arrived
+with what it sent then compares an object with itself. Use a `Link`, or compare with a
+deep copy made before the send.
+
 ---
 
 ## Pytest Fixtures
@@ -197,6 +208,8 @@ See [docs/index.md](docs/index.md#templates) for the pending items.
 ## API Reference
 
 Full public API documentation: [docs/index.md](docs/index.md)
+
+Faults, broken peers and time: [docs/faults.md](docs/faults.md)
 
 ---
 

@@ -25,7 +25,7 @@ assert link.connection.closes["client"].code == 1008
 topology.stop_all()
 ```
 
-With a link, the satellite runs the real `HiveMessageBusClient` in `satellite.shim`, and the server decodes each frame as `hivemind-websocket-protocol` does. Each frame crosses the link in its wire form, in both directions. Without a link, only the frames to the satellite are encrypted: messages to the server go straight to `handle_message()`.
+With a link, the satellite runs the real `HiveMessageBusClient` in `satellite.shim`, and the server decodes each frame as `hivemind-websocket-protocol` does. Each frame crosses the link in its wire form, in both directions. Without a link, only the frames to the satellite are encrypted: a message to the server goes straight to `handle_message()`, and the server gets the sender's own object. A test that compares what arrived with what it sent then compares an object with itself.
 
 The link has no thread and no socket. When a call that sends returns, each frame that it caused is handled or lost. A test therefore needs no sleep and no wait.
 
@@ -37,7 +37,7 @@ The link has no thread and no socket. When a call that sends returns, each frame
 | :--- | :--- |
 | `drop()` | The frame is lost. |
 | `hold()`, then `release()` | The frame waits until `release()`. |
-| `reorder()` | The frame arrives after the frame that follows it. |
+| `reorder()` | The frame arrives after the frame that follows it. If no frame follows, it does not arrive. |
 | `duplicate()` | The frame arrives twice. |
 | `truncate(size)` | Only the first `size` bytes arrive. |
 | `flip(position)` | The lowest bit of one byte changes. The default is the last byte. |
