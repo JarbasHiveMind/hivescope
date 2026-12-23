@@ -93,15 +93,29 @@ multi-repo topology and stress scenarios.
 
 ## Repo-specific rules
 
-- This harness is a **routing-conformance** tool: it proves that HiveMessages of
-  each type reach the right node with the right ACL outcome. It does not exercise
-  real transport (no sockets), and it does not exercise cryptographic correctness
-  of the Noise/RSA handshake beyond the pass/fail signal the real handshake code
-  already returns — `InProcessHiveShim` calls the real
-  `HiveMindSlaveProtocol`/`HiveMindListenerProtocol` handshake code in-process, it
-  does not reimplement or bypass it. Do not add transport-layer (raw socket,
-  TLS) or crypto-internals coverage here; that belongs in
-  hivemind-websocket-protocol / poorman_handshake.
+- This harness proves two things. **Routing conformance**: HiveMessages of each
+  type reach the right node with the right ACL outcome. **Session conformance**:
+  a peer refuses a lost, changed, replayed or misplaced frame, and closes with
+  the right code. It runs the real `HiveMindSlaveProtocol` /
+  `HiveMindListenerProtocol` handshake and Noise session in process. It does not
+  reimplement or bypass them.
+- [`docs/faults.md`](docs/faults.md) describes the tools for session
+  conformance. A protocol change that alters the handshake or the framing keeps
+  them in step:
+  - `Link` carries the wire bytes of one connection in both directions. It
+    drops, holds, reorders, duplicates, truncates or changes a frame, and it
+    cuts, stalls or half-opens the connection.
+  - `RawClient` and `RawServer` play a peer that breaks a rule, one handshake
+    step at a time.
+  - `FakeClock` moves the time of hivemind-core and hivemind-bus-client.
+- Without a link, a message from a satellite to its server skips the encoder and
+  the decoder, and the server gets the sender's own object. A test that compares
+  what arrived with what it sent then compares an object with itself. Use a
+  `Link`, or compare with a deep copy made before the send.
+- What stays outside: TLS, WebSocket framing (ping and pong, fragments, close
+  handshake) and a half-open TCP connection. `Link.half_open()` is a model of the
+  state, not of the socket. That coverage belongs in hivemind-websocket-protocol.
+  The correctness of the Noise primitives belongs in poorman_handshake.
 - `InProcessHiveShim`, `InMemoryClientDatabase`, and `LoopbackNetworkProtocol`
   are stand-ins for real hivemind-core objects and must stay in lockstep with
   whatever hivemind-core actually reads off them. `NodeIdentity`/`Client` fields
