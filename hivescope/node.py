@@ -9,6 +9,7 @@ import logging
 import threading
 from collections import deque
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Union
 from uuid import uuid4
 
@@ -925,11 +926,32 @@ def _instrument_master(hm_proto: HiveMindListenerProtocol,
 
     hm_proto.handle_new_client = _recording_new_client
 
-    # Record bus injections separately
+    # A bus_inject record is made when hivemind-core emits an admitted message
+    # on the agent bus: the policies and transformers have run, the agent has
+    # not. A denied or cancelled message never gets one.
     _orig_inject = hm_proto.handle_inject_agent_msg
+    _orig_get_bus = hm_proto.get_bus
+    injection = threading.local()
 
     def _recording_inject(message: Message, client: HiveMindClientConnection):
-        recorder.record("bus_inject", message.msg_type, message, client.peer)
-        _orig_inject(message, client)
+        injection.active = True
+        try:
+            _orig_inject(message, client)
+        finally:
+            injection.active = False
+
+    def _recording_get_bus(client: HiveMindClientConnection):
+        bus = _orig_get_bus(client)
+        if not getattr(injection, "active", False):
+            return bus
+
+        def _recording_emit(message: Message):
+            # the handlers of the agent run inside emit and can use the bus too
+            injection.active = False
+            recorder.record("bus_inject", message.msg_type, message, client.peer)
+            bus.emit(message)
+
+        return SimpleNamespace(emit=_recording_emit)
 
     hm_proto.handle_inject_agent_msg = _recording_inject
+    hm_proto.get_bus = _recording_get_bus

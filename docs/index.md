@@ -102,6 +102,8 @@ A thin wrapper that holds both a `MasterNode` (`.hm_protocol`) and a `SatelliteN
 
 `RecordedMessage` attributes: `direction` (`"in"`, `"out"`, `"bus_inject"`, or `"bus_emit"`), `msg_type`, `payload`, `peer`, `timestamp`.
 
+An `"in"` record is made before the policy chain runs, so a denied message has one. A `"bus_inject"` record is made when hivemind-core emits the message on the agent bus. A message that a policy denied, that a transformer cancelled, or that found no agent bus has none.
+
 ## InMemoryClientDatabase
 
 `hivescope/database.py`

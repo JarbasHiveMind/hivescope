@@ -476,8 +476,7 @@ def assert_acl_enforced(
 
     When ``allowed=False`` (default): verifies that the satellite received a
     ``hive.policy.denied`` response (meaning ``MessageTypeACLPolicy`` denied
-    the message) and that no ``bus_inject`` record for *msg_type* appears at
-    master (the message was never forwarded to the OVOS bus).
+    the message).
 
     When ``allowed=True``: verifies BOTH that no denial for *msg_type* came
     back AND that the message WAS recorded at master's ``bus_inject`` level
@@ -495,10 +494,10 @@ def assert_acl_enforced(
     :func:`assert_policy_denied` and :func:`assert_session_blacklists_injected`
     directly.
 
-    Note: ``bus_inject`` records are created by the harness instrumentation
-    hook on ``handle_inject_agent_msg`` — they exist whether or not the policy
-    subsequently allowed the message.  The ``hive.policy.denied`` signal at the
-    satellite is the canonical "was denied" indicator.
+    Note: a ``bus_inject`` record exists only for a message that the policy
+    chain admitted and that hivemind-core emitted on the agent bus. Its absence
+    does not prove a denial: a dropped message has no record either. The
+    ``hive.policy.denied`` signal at the satellite proves the denial.
     """
     # A policy-denied message causes the master to send hive.policy.denied
     # back to the satellite (recorded as inbound at the satellite). Only
@@ -649,7 +648,7 @@ def assert_session_blacklists_injected(
         )
 
     record = bus_injected[-1]
-    # payload is a Message instance for bus_inject records (see _recording_inject)
+    # payload is a Message instance for bus_inject records (see _instrument_master)
     message = record.payload
     errors: List[str] = []
 
@@ -1005,7 +1004,7 @@ def assert_passthrough_message_delivered(
 #   OVOS-SESSION-2 (state ownership)
 #
 # Assertions that operate on bus_inject records (the OVOS bus side) read
-# the Message objects stored by _recording_inject in node.py.
+# the Message objects stored by _instrument_master in node.py.
 # Assertions that operate on inbound/outbound HiveMessage records read the
 # raw payload dict stored by the recorder.
 # ─────────────────────────────────────────────────────────────────────────────

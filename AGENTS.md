@@ -134,8 +134,9 @@ multi-repo topology and stress scenarios.
   loop thread.
 - ACL/policy assertions must check the actual denial signal (e.g. a
   `hive.policy.denied` response), never just that the recorder logged an inbound
-  message — the recorder logs before policy runs, so it cannot prove a message
-  was denied.
+  message — the recorder logs an `"in"` record before policy runs, so it cannot
+  prove a message was denied. A `"bus_inject"` record proves that core emitted
+  the message on the agent bus.
 - Keep the protocol-matrix coverage table in `LIBRARY.md` and the `templates/`
   directory in sync: every `HiveMessageType` needs an assertion helper, a
   template, and a coverage-table row: **ready** once hivemind-core actually
