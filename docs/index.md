@@ -187,7 +187,7 @@ All functions return a fully wired (not yet started) `TopologyBuilder`.
 | `single_satellite(allowed_types=None)` | 1 master `M0`, 1 satellite `S0` |
 | `three_satellites()` | 1 master `M0`, satellites `S0`–`S2` |
 | `with_relay()` | 1 master `M0`, 1 relay `R0`, satellites under relay |
-| `chain_topology()` | Master → relay → satellites |
+| `chain_topology(allowed_types=("recognizer_loop:utterance",))` | Master `M0`, relay `R0`, satellite `S0`. Each server admits `allowed_types` from the node below it |
 | `star_topology(num_satellites=5)` | Central master, N satellites |
 | `admin_satellite(allowed_types=None)` | 1 master `M0`, 1 admin satellite `S0` |
 | `with_acl_enforcement()` | Master with ACL-restricted and admin satellites |

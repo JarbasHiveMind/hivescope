@@ -116,7 +116,7 @@ builder.stop_all()
 | `single_satellite(allowed_types=None)` | 1 master `M0`, 1 satellite `S0` |
 | `three_satellites()` | 1 master `M0`, satellites `S0` to `S2` |
 | `with_relay()` | master → relay → satellites |
-| `chain_topology()` | linear relay chain |
+| `chain_topology(allowed_types=(...))` | linear relay chain that admits utterances by default |
 | `star_topology(num_satellites=5)` | central master, N satellites |
 | `with_acl_enforcement()` | master with ACL-restricted and admin satellites |
 | `hierarchical_hubs(num_levels=3, sats_per_relay=2)` | deeply nested relay tree |
