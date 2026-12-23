@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.0a1](https://github.com/JarbasHiveMind/hivescope/tree/0.9.0a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivescope/compare/0.8.14a1...0.9.0a1)
+
+**Merged pull requests:**
+
+- feat: links with frame faults, raw peers and a fake clock [\#100](https://github.com/JarbasHiveMind/hivescope/pull/100) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.8.14a1](https://github.com/JarbasHiveMind/hivescope/tree/0.8.14a1) (2026-11-27)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivescope/compare/0.8.13a1...0.8.14a1)
