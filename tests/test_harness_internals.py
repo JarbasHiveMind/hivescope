@@ -19,6 +19,7 @@ from hivescope.assertions import (
     assert_fifo_order,
     assert_session_blacklists_injected,
 )
+from hivemind_plugin_manager.database import KeyInUseError
 from hivescope.database import InMemoryClientDatabase
 from hivescope.node import MasterNode, SatelliteNode
 from hivescope.plugins.agent import TestAgentProtocol as _TestAgentProtocol
@@ -278,6 +279,21 @@ def test_edit_client_changes_the_row_that_holds_the_key():
     db.edit_client(client_id, rotate)
     assert db.get_client_by_api_key("k1") is None
     assert db.get_client_by_api_key("k2").client_id == client_id
+
+
+def test_edit_client_can_not_take_the_key_of_another_client():
+    db = InMemoryClientDatabase()
+    db.add_client(name="a", key="k1")
+    db.add_client(name="b", key="k2")
+
+    def take(client):
+        client.name = "thief"
+        client.api_key = "k2"
+
+    with pytest.raises(KeyInUseError):
+        db.edit_client(db.get_client_by_api_key("k1").client_id, take)
+    assert db.get_client_by_api_key("k1").name == "a"
+    assert db.get_client_by_api_key("k2").name == "b"
 
 
 def test_touch_client_needs_the_key():

@@ -3,10 +3,11 @@ In-memory ClientDatabase that avoids any plugin loading or disk I/O.
 Implements the same public interface as hivemind_core.database.ClientDatabase
 so it can be passed directly to HiveMindListenerProtocol.
 """
+import copy
 import threading
 from typing import Callable, List, Optional, Iterable
 
-from hivemind_plugin_manager.database import Client
+from hivemind_plugin_manager.database import Client, KeyInUseError
 
 
 class InMemoryClientDatabase:
@@ -124,17 +125,22 @@ class InMemoryClientDatabase:
         """Call ``change`` with the client while no other thread can write.
 
         Returns the client, or None when there is no such client or when it
-        does not hold ``api_key``.
+        does not hold ``api_key``. Raises ``KeyInUseError`` when ``change``
+        gives it the access key of another client.
         """
         with self._lock:
             client = self.get_client_by_id(client_id)
             if client is None or api_key not in (None, client.api_key):
                 return None
-            old_key = client.api_key
-            change(client)
-            if client.api_key != old_key:
-                del self._clients[old_key]
-                self._clients[client.api_key] = client
+            new = copy.deepcopy(client)
+            change(new)
+            if new.api_key != client.api_key:
+                if new.api_key in self._clients:
+                    raise KeyInUseError(f"client {client_id} was not changed: "
+                                        f"another client holds its new access key")
+                self._clients[new.api_key] = self._clients.pop(client.api_key)
+            # the same object, because a caller can hold it
+            client.__dict__.update(new.__dict__)
             return client
 
     def touch_client(self, client_id: int, api_key: str, last_seen: float) -> bool:
