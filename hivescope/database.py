@@ -222,7 +222,8 @@ class InMemoryClientDatabase:
 
     def __iter__(self) -> Iterable[Client]:
         with self._lock:
-            return iter(copy.deepcopy(list(self._clients.values())))
+            rows = sorted(self._clients.values(), key=lambda c: c.client_id)
+            return iter(copy.deepcopy(rows))
 
     def __len__(self) -> int:
         with self._lock:
