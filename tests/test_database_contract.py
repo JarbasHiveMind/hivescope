@@ -159,3 +159,34 @@ def test_the_id_of_a_revoked_client_is_not_used_again(db):
     assert db.delete_client("k2")
     db.add_client("c", "k2")
     assert _live(db) == [A, (3, "k2", "c", [], -1)]
+
+
+def test_the_store_does_not_keep_an_object_of_a_change(db):
+    types, metadata = ["x"], {"list": [1]}
+    saved = db.edit_client(1, _set(allowed_types=types, metadata=metadata))
+    for held in (types, metadata["list"], saved.allowed_types, saved.metadata["list"]):
+        held.append("local")
+    row = db.get_client_by_id(1)
+    assert (row.allowed_types, row.metadata) == (["x"], {"list": [1]})
+
+
+def test_update_item_does_not_keep_nested_metadata(db):
+    client = db.get_client_by_id(1)
+    client.metadata = {"list": [1]}
+    db.update_item(client)
+    client.metadata["list"].append("local")
+    assert db.get_client_by_id(1).metadata == {"list": [1]}
+
+
+def test_update_item_with_the_key_of_another_client_keeps_both(db):
+    client = db.get_client_by_id(2)
+    client.api_key = "k1"
+    db.update_item(client)
+    assert _live(db) == [A, (2, "k1", "b", [], -1)]
+    assert db.get_client_by_api_key("k1").client_id == 1
+
+
+def test_the_id_after_an_update_item_with_a_higher_id(db):
+    db.update_item(Client(7, "k7", name="g"))
+    db.add_client("c", "k3")
+    assert _live(db) == [A, B, (7, "k7", "g", [], -1), (8, "k3", "c", [], -1)]
