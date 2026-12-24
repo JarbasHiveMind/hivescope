@@ -15,12 +15,10 @@ keywords = ["hivemind", "protocol", "testing", "e2e", "pytest"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Topic :: Software Development :: Testing",
 ]
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 dependencies = [
     "hivemind-bus-client>=0.9.2a1",
     # 2.x prerelease floors: a stable >=4.0 / >=0.7 floor resolves to hivemind-core
@@ -30,6 +28,8 @@ dependencies = [
     # prerelease specifier is needed to enable it) lets consumers get the right
     # stack from just `hivescope>=0.5.1a1`.
     "hivemind-core>=4.12.3a1,<6.0.0",
+    # 0.13.0a1 adds KeyInUseError
+    "hivemind-plugin-manager>=0.13.0a1,<1.0.0",
     "ovos-bus-client>=2.0.0a3,<3.0.0",
     "ovos-utils>=0.0.40",
     "pytest>=7.4",
@@ -58,6 +58,8 @@ plot = [
 # extra's absence impossible to overlook rather than merely reported.
 test = [
     "pytest-timeout>=2.1",
+    # test_database_contract.py compares InMemoryClientDatabase with it
+    "hivemind-sqlite-database>=0.5.0a1",
 ]
 
 [tool.pytest.ini_options]

@@ -19,6 +19,7 @@ from hivescope.assertions import (
     assert_fifo_order,
     assert_session_blacklists_injected,
 )
+from hivemind_plugin_manager.database import KeyInUseError
 from hivescope.database import InMemoryClientDatabase
 from hivescope.node import MasterNode, SatelliteNode
 from hivescope.plugins.agent import TestAgentProtocol as _TestAgentProtocol
@@ -258,6 +259,88 @@ def test_delete_client_removes_the_entry():
     assert db.delete_client("k1") is False
 
 
+def test_edit_client_changes_the_row_that_holds_the_key():
+    db = InMemoryClientDatabase()
+    db.add_client(name="sat", key="k1")
+    client_id = db.get_client_by_api_key("k1").client_id
+
+    def rename(client):
+        client.name = "new"
+
+    assert db.edit_client(client_id, rename, "other") is None
+    assert db.edit_client(client_id + 1, rename) is None
+    assert db.get_client_by_api_key("k1").name == "sat"
+    assert db.edit_client(client_id, rename, "k1").name == "new"
+    assert db.get_client_by_api_key("k1").name == "new"
+
+    def rotate(client):
+        client.api_key = "k2"
+
+    db.edit_client(client_id, rotate)
+    assert db.get_client_by_api_key("k1") is None
+    assert db.get_client_by_api_key("k2").client_id == client_id
+
+
+def test_edit_client_can_not_take_the_key_of_another_client():
+    db = InMemoryClientDatabase()
+    db.add_client(name="a", key="k1")
+    db.add_client(name="b", key="k2")
+
+    def take(client):
+        client.name = "thief"
+        client.api_key = "k2"
+
+    with pytest.raises(KeyInUseError):
+        db.edit_client(db.get_client_by_api_key("k1").client_id, take)
+    assert db.get_client_by_api_key("k1").name == "a"
+    assert db.get_client_by_api_key("k2").name == "b"
+
+
+def test_revoked_is_not_an_access_key():
+    db = InMemoryClientDatabase()
+    with pytest.raises(ValueError, match="not an access key"):
+        db.add_client(name="a", key="revoked")
+    for key in ("k1", "k2"):
+        db.add_client(name="a", key=key)
+        client_id = db.get_client_by_api_key(key).client_id
+        assert db.edit_client(client_id, lambda c: setattr(c, "api_key", "revoked"))
+    assert len(db) == 0
+
+
+def test_touch_client_needs_the_key():
+    db = InMemoryClientDatabase()
+    db.add_client(name="sat", key="k1")
+    client = db.get_client_by_api_key("k1")
+    assert not db.touch_client(client.client_id, "other", 9.0)
+    assert client.last_seen == -1
+    assert db.touch_client(client.client_id, "k1", 9.0)
+    assert db.get_client_by_api_key("k1").last_seen == 9.0
+
+
+def test_two_threads_that_edit_one_client_keep_both_changes():
+    db = InMemoryClientDatabase()
+    db.add_client(name="sat", key="k1")
+    client_id = db.get_client_by_api_key("k1").client_id
+    inside, other_done = threading.Event(), threading.Event()
+
+    def slow(client):
+        types = list(client.allowed_types)
+        inside.set()
+        assert not other_done.wait(0.2)
+        client.allowed_types = types + ["a"]
+
+    def fast():
+        inside.wait(5)
+        db.edit_client(client_id, lambda c: c.allowed_types.append("b"))
+        other_done.set()
+
+    t = threading.Thread(target=fast)
+    t.start()
+    db.edit_client(client_id, slow)
+    t.join(5)
+    assert db.get_client_by_id(client_id).allowed_types == ["a", "b"]
+
+
 def test_deleted_key_cannot_reconnect():
     """After revocation the network protocol refuses the connection."""
     m = MasterNode.create("M0")
@@ -280,6 +363,7 @@ def test_database_concurrent_access():
         i = 0
         while not stop.is_set():
             db.add_client(name=f"c{i}", key=f"k{i}")
+            db.delete_client(f"k{i - 50}")
             i += 1
 
     t = threading.Thread(target=writer, daemon=True)

@@ -108,12 +108,14 @@ An `"in"` record is made before the policy chain runs, so a denied message has o
 
 `hivescope/database.py`
 
-Implements the HiveMind client database interface backed by a plain dict. `MasterNode` uses it automatically. You can also use it standalone.
+Implements the HiveMind client database interface backed by a plain dict. `MasterNode` uses it automatically. You can also use it standalone. Each read returns a copy, as a database plugin does. To change a stored client, use `edit_client` or `update_item`.
 
 | Method | Notes |
 |---|---|
 | `add_client(name, key="", admin=False, ..., password=None, ...)` | Register a new client credential. The 3rd positional argument is `admin`, not `password`. `password` is much further down the signature. Pass it as a keyword (`password="..."`) or it silently lands in `admin` and registers the client as an admin |
 | `get_client_by_api_key(api_key)` | Look up a `Client` by key |
+| `edit_client(client_id, change, api_key=None)` | Call `change(client)` while no other thread can write. Returns the client, or `None` when it is gone or does not hold `api_key`. Does not write `last_seen`. Raises `KeyInUseError` when the change gives it the access key of another client, and `ValueError` when it changes `client_id` |
+| `touch_client(client_id, api_key, last_seen)` | Set `last_seen` only. Returns `False` when no such client holds `api_key` |
 | `delete_client(key)` | Remove a credential |
 | `total_clients()` | Count of registered clients |
 
