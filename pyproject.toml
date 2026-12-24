@@ -30,6 +30,8 @@ dependencies = [
     # prerelease specifier is needed to enable it) lets consumers get the right
     # stack from just `hivescope>=0.5.1a1`.
     "hivemind-core>=4.12.3a1,<6.0.0",
+    # 0.13.0a1 adds KeyInUseError
+    "hivemind-plugin-manager>=0.13.0a1,<1.0.0",
     "ovos-bus-client>=2.0.0a3,<3.0.0",
     "ovos-utils>=0.0.40",
     "pytest>=7.4",
