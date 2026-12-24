@@ -58,6 +58,8 @@ plot = [
 # extra's absence impossible to overlook rather than merely reported.
 test = [
     "pytest-timeout>=2.1",
+    # test_database_contract.py compares InMemoryClientDatabase with it
+    "hivemind-sqlite-database>=0.5.0a1",
 ]
 
 [tool.pytest.ini_options]

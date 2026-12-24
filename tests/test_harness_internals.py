@@ -363,6 +363,7 @@ def test_database_concurrent_access():
         i = 0
         while not stop.is_set():
             db.add_client(name=f"c{i}", key=f"k{i}")
+            db.delete_client(f"k{i - 50}")
             i += 1
 
     t = threading.Thread(target=writer, daemon=True)

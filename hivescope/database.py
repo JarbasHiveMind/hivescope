@@ -23,11 +23,8 @@ class InMemoryClientDatabase:
         self._next_id: int = 0
         # The loopback event loop reads this store from its own thread while
         # the test thread writes it, so every access to ``_clients`` and
-        # ``_next_id`` takes the lock. The lock protects the dict and the id
-        # counter only: it is released before a Client object is returned, so
-        # concurrent callers can get the same Client instance back and mutate
-        # it without synchronization. Treat returned Client objects as
-        # read-mostly, or synchronize their mutation yourself.
+        # ``_next_id`` takes the lock. As with a database plugin, each read
+        # returns a copy: a change reaches the store only through a write.
         self._lock = threading.RLock()
 
     # --- write API ---
@@ -68,7 +65,7 @@ class InMemoryClientDatabase:
                            skill_blacklist, message_blacklist, allowed_types,
                            password, can_escalate, can_propagate,
                            can_broadcast) -> bool:
-        existing = self.get_client_by_api_key(key)
+        existing = self._clients.get(key)
         if existing:
             if name:
                 existing.name = name
@@ -85,14 +82,13 @@ class InMemoryClientDatabase:
             # message_blacklist is removed from the data model (hivemind-core is
             # whitelist-only via allowed_types); accepted for API compat, ignored.
             if allowed_types is not None:
-                existing.allowed_types = allowed_types
+                existing.allowed_types = list(allowed_types)
             existing.is_admin = admin
             if password:
                 existing.password = password
             existing.can_escalate = can_escalate
             existing.can_propagate = can_propagate
             existing.can_broadcast = can_broadcast
-            self._clients[key] = existing
             return True
 
         # Per-client OVOS ACL blacklists live in Client.metadata now; the old
@@ -110,7 +106,7 @@ class InMemoryClientDatabase:
             name=name,
             client_id=self._next_id,
             is_admin=admin,
-            allowed_types=allowed_types or [],
+            allowed_types=list(allowed_types or []),
             password=password,
             can_escalate=can_escalate,
             can_propagate=can_propagate,
@@ -121,41 +117,57 @@ class InMemoryClientDatabase:
         return True
 
     def update_item(self, client: Client) -> bool:
+        """Replace the row that has the id of ``client``."""
         with self._lock:
-            self._clients[client.api_key] = client
+            row = self._row(client.client_id)
+            if row is not None and row.api_key != client.api_key:
+                del self._clients[row.api_key]
+            self._clients[client.api_key] = copy.deepcopy(client)
         return True
+
+    def _row(self, client_id: int) -> Optional[Client]:
+        """The stored object itself. Call it with the lock held."""
+        for row in self._clients.values():
+            if row.client_id == client_id:
+                return row
+        return None
 
     def edit_client(self, client_id: int, change: Callable[[Client], None],
                     api_key: Optional[str] = None) -> Optional[Client]:
         """Call ``change`` with the client while no other thread can write.
 
         Returns the client, or None when there is no such client or when it
-        does not hold ``api_key``. Raises ``KeyInUseError`` when ``change``
-        gives it the access key of another client.
+        does not hold ``api_key``. ``last_seen`` is not written, see
+        :meth:`touch_client`. Raises ``KeyInUseError`` when ``change`` gives
+        it the access key of another client, and ``ValueError`` when
+        ``change`` gives it another ``client_id``.
         """
         with self._lock:
-            client = self.get_client_by_id(client_id)
+            client = self._row(client_id)
             if client is None or api_key not in (None, client.api_key):
                 return None
             new = copy.deepcopy(client)
             change(new)
-            if new.api_key == "revoked":
-                del self._clients[client.api_key]  # as delete_client does
-            elif new.api_key != client.api_key:
+            if new.client_id != client_id:
+                raise ValueError("an edit must not change the client_id")
+            new.last_seen = client.last_seen
+            if new.api_key != client.api_key:
                 if new.api_key in self._clients:
                     raise KeyInUseError(f"client {client_id} was not changed: "
                                         f"another client holds its new access key")
-                self._clients[new.api_key] = self._clients.pop(client.api_key)
-            # the same object, because a caller can hold it
-            client.__dict__.update(new.__dict__)
-            return client
+                del self._clients[client.api_key]
+            if new.api_key != "revoked":  # delete_client removes the row too
+                self._clients[new.api_key] = new
+            return copy.deepcopy(new)
 
     def touch_client(self, client_id: int, api_key: str, last_seen: float) -> bool:
         """Set ``last_seen``. Returns False when no such client holds ``api_key``."""
-        def touch(client: Client) -> None:
+        with self._lock:
+            client = self._row(client_id)
+            if client is None or client.api_key != api_key:
+                return False
             client.last_seen = last_seen
-
-        return self.edit_client(client_id, touch, api_key) is not None
+            return True
 
     def delete_client(self, key: str) -> bool:
         """Revoke a key: the entry is removed, so later lookups return None."""
@@ -169,7 +181,7 @@ class InMemoryClientDatabase:
 
     def get_client_by_api_key(self, api_key: str) -> Optional[Client]:
         with self._lock:
-            return self._clients.get(api_key)
+            return copy.deepcopy(self._clients.get(api_key))
 
     def get_client_by_id(self, client_id: int) -> Optional[Client]:
         """Look a client up by its numeric ``client_id``.
@@ -183,11 +195,7 @@ class InMemoryClientDatabase:
         after the first) is denied "user lookup failed".
         """
         with self._lock:
-            clients = list(self._clients.values())
-        for c in clients:
-            if getattr(c, "client_id", None) == client_id:
-                return c
-        return None
+            return copy.deepcopy(self._row(client_id))
 
     def refresh(self, client_id: int) -> Optional[Client]:
         """Re-read a single client record (mirrors AbstractDB.refresh)."""
@@ -195,7 +203,7 @@ class InMemoryClientDatabase:
 
     def get_clients_by_name(self, name: str) -> List[Client]:
         with self._lock:
-            return [c for c in self._clients.values() if c.name == name]
+            return [copy.deepcopy(c) for c in self._clients.values() if c.name == name]
 
     def total_clients(self) -> int:
         with self._lock:
@@ -214,7 +222,7 @@ class InMemoryClientDatabase:
 
     def __iter__(self) -> Iterable[Client]:
         with self._lock:
-            return iter(list(self._clients.values()))
+            return iter(copy.deepcopy(list(self._clients.values())))
 
     def __len__(self) -> int:
         with self._lock:
