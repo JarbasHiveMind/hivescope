@@ -52,7 +52,12 @@ class InMemoryClientDatabase:
           :meth:`update_item` with an explicit ``Client`` to clear it.
         - ``allowed_types`` is overwritten whenever it is not ``None``, so
           passing ``[]`` really does revoke a previous whitelist.
+
+        Raises ``ValueError`` for the key ``revoked``, the mark of a revoked
+        client.
         """
+        if key == "revoked":
+            raise ValueError("'revoked' is not an access key, it marks a revoked client")
         with self._lock:
             return self._add_client_locked(
                 name, key, admin, intent_blacklist, skill_blacklist,
@@ -134,7 +139,9 @@ class InMemoryClientDatabase:
                 return None
             new = copy.deepcopy(client)
             change(new)
-            if new.api_key != client.api_key:
+            if new.api_key == "revoked":
+                del self._clients[client.api_key]  # as delete_client does
+            elif new.api_key != client.api_key:
                 if new.api_key in self._clients:
                     raise KeyInUseError(f"client {client_id} was not changed: "
                                         f"another client holds its new access key")

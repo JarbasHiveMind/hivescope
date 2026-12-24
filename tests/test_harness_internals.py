@@ -296,6 +296,17 @@ def test_edit_client_can_not_take_the_key_of_another_client():
     assert db.get_client_by_api_key("k2").name == "b"
 
 
+def test_revoked_is_not_an_access_key():
+    db = InMemoryClientDatabase()
+    with pytest.raises(ValueError, match="not an access key"):
+        db.add_client(name="a", key="revoked")
+    for key in ("k1", "k2"):
+        db.add_client(name="a", key=key)
+        client_id = db.get_client_by_api_key(key).client_id
+        assert db.edit_client(client_id, lambda c: setattr(c, "api_key", "revoked"))
+    assert len(db) == 0
+
+
 def test_touch_client_needs_the_key():
     db = InMemoryClientDatabase()
     db.add_client(name="sat", key="k1")
