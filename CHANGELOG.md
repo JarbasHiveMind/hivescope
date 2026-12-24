@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.0a1](https://github.com/JarbasHiveMind/hivescope/tree/0.10.0a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivescope/compare/0.9.1a1...0.10.0a1)
+
+**Merged pull requests:**
+
+- feat: add edit\_client and touch\_client to the in-memory database [\#104](https://github.com/JarbasHiveMind/hivescope/pull/104) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.9.1a1](https://github.com/JarbasHiveMind/hivescope/tree/0.9.1a1) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivescope/compare/0.9.0a1...0.9.1a1)
@@ -414,7 +422,6 @@
 **Merged pull requests:**
 
 - Release 0.1.0a2 [\#3](https://github.com/JarbasHiveMind/hivescope/pull/3) ([github-actions[bot]](https://github.com/apps/github-actions))
-- Configure Renovate [\#1](https://github.com/JarbasHiveMind/hivescope/pull/1) ([renovate[bot]](https://github.com/apps/renovate))
 
 
 
