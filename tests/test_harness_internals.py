@@ -258,6 +258,62 @@ def test_delete_client_removes_the_entry():
     assert db.delete_client("k1") is False
 
 
+def test_edit_client_changes_the_row_that_holds_the_key():
+    db = InMemoryClientDatabase()
+    db.add_client(name="sat", key="k1")
+    client_id = db.get_client_by_api_key("k1").client_id
+
+    def rename(client):
+        client.name = "new"
+
+    assert db.edit_client(client_id, rename, "other") is None
+    assert db.edit_client(client_id + 1, rename) is None
+    assert db.get_client_by_api_key("k1").name == "sat"
+    assert db.edit_client(client_id, rename, "k1").name == "new"
+    assert db.get_client_by_api_key("k1").name == "new"
+
+    def rotate(client):
+        client.api_key = "k2"
+
+    db.edit_client(client_id, rotate)
+    assert db.get_client_by_api_key("k1") is None
+    assert db.get_client_by_api_key("k2").client_id == client_id
+
+
+def test_touch_client_needs_the_key():
+    db = InMemoryClientDatabase()
+    db.add_client(name="sat", key="k1")
+    client = db.get_client_by_api_key("k1")
+    assert not db.touch_client(client.client_id, "other", 9.0)
+    assert client.last_seen == -1
+    assert db.touch_client(client.client_id, "k1", 9.0)
+    assert db.get_client_by_api_key("k1").last_seen == 9.0
+
+
+def test_two_threads_that_edit_one_client_keep_both_changes():
+    db = InMemoryClientDatabase()
+    db.add_client(name="sat", key="k1")
+    client_id = db.get_client_by_api_key("k1").client_id
+    inside, other_done = threading.Event(), threading.Event()
+
+    def slow(client):
+        types = list(client.allowed_types)
+        inside.set()
+        assert not other_done.wait(0.2)
+        client.allowed_types = types + ["a"]
+
+    def fast():
+        inside.wait(5)
+        db.edit_client(client_id, lambda c: c.allowed_types.append("b"))
+        other_done.set()
+
+    t = threading.Thread(target=fast)
+    t.start()
+    db.edit_client(client_id, slow)
+    t.join(5)
+    assert db.get_client_by_id(client_id).allowed_types == ["a", "b"]
+
+
 def test_deleted_key_cannot_reconnect():
     """After revocation the network protocol refuses the connection."""
     m = MasterNode.create("M0")

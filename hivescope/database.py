@@ -4,7 +4,7 @@ Implements the same public interface as hivemind_core.database.ClientDatabase
 so it can be passed directly to HiveMindListenerProtocol.
 """
 import threading
-from typing import List, Optional, Iterable
+from typing import Callable, List, Optional, Iterable
 
 from hivemind_plugin_manager.database import Client
 
@@ -118,6 +118,31 @@ class InMemoryClientDatabase:
         with self._lock:
             self._clients[client.api_key] = client
         return True
+
+    def edit_client(self, client_id: int, change: Callable[[Client], None],
+                    api_key: Optional[str] = None) -> Optional[Client]:
+        """Call ``change`` with the client while no other thread can write.
+
+        Returns the client, or None when there is no such client or when it
+        does not hold ``api_key``.
+        """
+        with self._lock:
+            client = self.get_client_by_id(client_id)
+            if client is None or api_key not in (None, client.api_key):
+                return None
+            old_key = client.api_key
+            change(client)
+            if client.api_key != old_key:
+                del self._clients[old_key]
+                self._clients[client.api_key] = client
+            return client
+
+    def touch_client(self, client_id: int, api_key: str, last_seen: float) -> bool:
+        """Set ``last_seen``. Returns False when no such client holds ``api_key``."""
+        def touch(client: Client) -> None:
+            client.last_seen = last_seen
+
+        return self.edit_client(client_id, touch, api_key) is not None
 
     def delete_client(self, key: str) -> bool:
         """Revoke a key: the entry is removed, so later lookups return None."""

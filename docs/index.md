@@ -114,6 +114,8 @@ Implements the HiveMind client database interface backed by a plain dict. `Maste
 |---|---|
 | `add_client(name, key="", admin=False, ..., password=None, ...)` | Register a new client credential. The 3rd positional argument is `admin`, not `password`. `password` is much further down the signature. Pass it as a keyword (`password="..."`) or it silently lands in `admin` and registers the client as an admin |
 | `get_client_by_api_key(api_key)` | Look up a `Client` by key |
+| `edit_client(client_id, change, api_key=None)` | Call `change(client)` while no other thread can write. Returns the client, or `None` when it is gone or does not hold `api_key` |
+| `touch_client(client_id, api_key, last_seen)` | Set `last_seen` only. Returns `False` when no such client holds `api_key` |
 | `delete_client(key)` | Remove a credential |
 | `total_clients()` | Count of registered clients |
 
