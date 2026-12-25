@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.0a2](https://github.com/JarbasHiveMind/hivescope/tree/0.10.0a2) (2026-12-25)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivescope/compare/0.10.0a1...0.10.0a2)
+
+**Merged pull requests:**
+
+- docs: rewrite the README and add a docs folder [\#106](https://github.com/JarbasHiveMind/hivescope/pull/106) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.10.0a1](https://github.com/JarbasHiveMind/hivescope/tree/0.10.0a1) (2026-12-24)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivescope/compare/0.9.1a1...0.10.0a1)
@@ -418,10 +426,6 @@
 ## [0.1.0a2](https://github.com/JarbasHiveMind/hivescope/tree/0.1.0a2) (2026-05-13)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivescope/compare/e212e8727f6cadccfc1711d294cacc70975f6efe...0.1.0a2)
-
-**Merged pull requests:**
-
-- Release 0.1.0a2 [\#3](https://github.com/JarbasHiveMind/hivescope/pull/3) ([github-actions[bot]](https://github.com/apps/github-actions))
 
 
 
