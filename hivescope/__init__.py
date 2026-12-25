@@ -11,6 +11,11 @@ Topology:
   - TopologyBuilder: builder for test network topologies
   - MasterNode, SatelliteNode, RelayNode: network node types
 
+Faults (docs/faults.md):
+  - Link: raw frames of one satellite, with faults and link states
+  - RawClient, RawServer: scripted peers that can break a rule
+  - FakeClock: moves the clock of core and of the client by hand
+
 Protocol plugins:
   - TestAgentProtocol: FakeBus-backed agent plugin (fast, deterministic)
   - TestBinaryProtocol: binary data handler stub
@@ -63,6 +68,9 @@ Quick example:
 from hivescope.topology import TopologyBuilder
 from hivescope.node import MasterNode, SatelliteNode
 from hivescope.topology import RelayNode
+from hivescope.link import Close, Connection, Frame, Link
+from hivescope.raw import RawClient, RawServer
+from hivescope.clock import FakeClock
 from hivescope.recorder import MessageRecorder, RecordedMessage
 from hivescope.database import InMemoryClientDatabase
 from hivescope.plugins.agent import TestAgentProtocol
@@ -108,6 +116,9 @@ from hivescope.assertions import (
     assert_source_stamped,
     assert_destination_routed,
     assert_session_inbound_preserved,
+    assert_session_id_natted,
+    assert_sessions_isolated,
+    assert_session_contents_merged_over_baseline,
     assert_session_outbound_preserved,
     assert_fifo_order,
     assert_session_propagated_unchanged,
@@ -135,6 +146,14 @@ __all__ = [
     "MasterNode",
     "SatelliteNode",
     "RelayNode",
+    # --- faults ---
+    "Link",
+    "Connection",
+    "Frame",
+    "Close",
+    "RawClient",
+    "RawServer",
+    "FakeClock",
     # --- plugins ---
     "TestAgentProtocol",
     "TestBinaryProtocol",
@@ -171,6 +190,9 @@ __all__ = [
     "assert_source_stamped",
     "assert_destination_routed",
     "assert_session_inbound_preserved",
+    "assert_session_id_natted",
+    "assert_sessions_isolated",
+    "assert_session_contents_merged_over_baseline",
     "assert_session_outbound_preserved",
     "assert_fifo_order",
     "assert_session_propagated_unchanged",
