@@ -1,5 +1,13 @@
 # Faults, broken peers and time
 
+<!-- agent-hint
+covers: Link and its frame faults and states, RawClient, RawServer, FakeClock, restart and provisioning on a server
+source: hivescope/link.py, hivescope/raw.py, hivescope/clock.py, hivescope/node.py, tests/test_docs_faults.py
+generated: no
+verify: python3 docs/check_examples.py
+see: topologies.md, backends.md
+-->
+
 A test of the protocol must show what happens when a frame is lost, when a peer breaks a rule, or when a timeout ends. This page describes the tools for that: `Link`, `RawClient`, `RawServer`, `FakeClock` and three methods of `MasterNode`.
 
 ## The link
@@ -78,7 +86,7 @@ assert satellite.shim.handshake_event.is_set()
 
 After `cut()`, `half_open()` and `stall()` no frame arrives on either side. `link.connection.closes` holds what each side saw, as a `Close(code, reason)`, or `None` for a side that believes that the connection is open.
 
-The satellite does not reconnect by itself. Call `connect()` again; the link stays in use. `link.connections` keeps the earlier connections, so a test can end a half-open one after the reconnect with `link.connections[0].cut()`.
+The satellite does not reconnect by itself. Call `connect()` again. The link stays in use. `link.connections` keeps the earlier connections, so a test can end a half-open one after the reconnect with `link.connections[0].cut()`.
 
 To get two live connections of one identity, give the identity of the first satellite to a second one:
 
@@ -98,7 +106,7 @@ first.connect(master, register=False)
 assert first.slave_protocol._noise_pattern == "KKpsk0"
 ```
 
-`master.restart()` stops the server with no goodbye and starts it again. The database, the identity, the keys and the agent bus stay. `master.hm_protocol` is a new object. A relay cannot restart this way.
+`master.restart()` stops the server with no goodbye and starts it again. The database, the identity, the keys and the agent bus stay. `master.hm_protocol` is another object after the restart. A relay cannot restart this way.
 
 ## Provisioning during a session
 
@@ -127,7 +135,7 @@ client.cleanup()
 
 | Method | Sends |
 | :--- | :--- |
-| `send(message)` | a `HiveMessage`, a dict, text or bytes; encrypted when the session exists |
+| `send(message)` | a `HiveMessage`, a dict, text or bytes, encrypted when the session exists |
 | `send_plaintext(data)` | one Noise transport message with exactly this content, segment marker included |
 | `send_raw(data)` | the data as it is |
 
@@ -157,7 +165,7 @@ server.cleanup()
 
 ## Time
 
-Inside `with FakeClock() as clock:` time stands still for hivemind-core and hivemind-bus-client. `clock.advance(seconds)` moves it, and runs the timers that become due on the calling thread:
+Inside `with FakeClock() as clock:` time stands still for hivemind-core and hivemind-bus-client. The clock patches only the modules that are imported when the block starts. `clock.advance(seconds)` moves the time, and runs the timers that become due on the calling thread:
 
 ```python
 from ovos_bus_client.message import Message
@@ -198,6 +206,9 @@ assert master.network_protocol.url == url
 topology.stop_all()
 ```
 
-The faults on a frame, `inject()`, `replay()`, `close()`, `cut()`, `stall()` and `master.restart()` work there. The frames change between the socket and the server, so a client on a socket sees the same bytes as in process. Delivery takes time: wait for an event of the receiver, for example `master.wait_for("_decode_error")`. `connection.closes` stays empty, because the socket reports the close to each side.
+The faults on a frame, `inject()`, `replay()`, `close()`, `cut()`, `stall()` and `master.restart()` work there. The frames change between the socket and the server, so a client on a socket sees the same bytes as in process. Delivery takes time: wait for an event of the receiver, for example `master.wait_for("_decode_error")`. `connection.closes` holds `None` for both sides, because the socket reports the close to each side.
 
 These cases need a real socket and are not covered in process: ping and pong, a half-open TCP connection, a close handshake that stalls, TLS, WebSocket fragments and compression, invalid UTF-8 in a text frame, the frame size limit of a WebSocket server, and a proxy between the peers.
+
+---
+[← Agents, skills and real clients](backends.md) · [Home](index.md)
