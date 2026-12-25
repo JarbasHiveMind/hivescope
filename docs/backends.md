@@ -66,7 +66,7 @@ def test_a_skill_answers():
 | `skill_messages(msg_type)` | returns the messages of a type |
 | `last_speak()` | returns the last `speak` message |
 | `spoken_utterances()` | returns the text of the `speak` messages |
-| `wait_for_skill_emission(msg_type, count=1, timeout=10.0)` | waits for at least `count` messages, then raises `AssertionError` |
+| `wait_for_skill_emission(msg_type, count=1, timeout=10.0)` | returns when at least `count` messages exist. If the timeout ends first, it raises `AssertionError` |
 | `wait_last_injected(msg_type, timeout=10.0)` | waits for a message of the type and returns it, or `None` |
 | `new_capture(eof_msgs=None, ignore_messages=None)` | starts an ovoscope capture of the bus |
 | `shutdown()` | removes the bus handlers and stops the MiniCroft |

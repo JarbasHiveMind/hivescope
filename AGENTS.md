@@ -40,7 +40,8 @@ The `ovos` extra is for `OvoscopeAgentProtocol`.
   not marked `xfail`. It needs at least ten templates.
 - `tests/test_shim_surface.py` lists the attributes that `InProcessHiveShim` must have.
 - `tests/test_database_contract.py` compares `InMemoryClientDatabase` with the SQLite database
-  plugin. Change both sides of a case together.
+  plugin. Each case runs on both databases with one expected result. Never give a case a
+  different result for each database.
 - `tests/conftest.py` prints a warning when an `xfail` test passes. Then remove the marker.
 
 ## Rules that the code and the pages rely on

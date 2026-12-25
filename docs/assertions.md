@@ -160,7 +160,7 @@ satellite.
 | :--- | :--- |
 | `assert_msg1_envelope(master, msg_type, count=1)` | at least `count` injected messages of the type have a type and a `context` dict |
 | `assert_source_stamped(master, satellite, other_satellites=None)` | the messages of the satellite carry one `context.source`, and no other satellite has it |
-| `assert_destination_routed(master, target_satellite, other_satellites, msg_type, timeout=2.0, settle=0.2, since=None)` | the target got the message type and the others did not |
+| `assert_destination_routed(master, target_satellite, other_satellites, msg_type, timeout=2.0, settle=0.2, since=None)` | the target got a message of the `HiveMessageType` value `msg_type`, for example `bus`, and the others did not. It does not check the bus message type |
 | `assert_session_inbound_preserved(master, satellite, expected_session)` | the given session fields are on the agent bus. It refuses `session_id` |
 | `assert_session_id_natted(master, satellite, declared_id, *, admin=False)` | the session id on the agent bus is `<namespace>:<declared_id>`. For an admin it is `declared_id` |
 | `assert_sessions_isolated(master, satellite, declared_ids)` | each declared id has its own session id, all with one prefix |
@@ -168,7 +168,7 @@ satellite.
 | `assert_session_outbound_preserved(satellite, expected_session, timeout=2.0)` | the satellite gets the given session fields |
 | `assert_fifo_order(master, satellite, msg_type, count, timeout=5.0)` | the last `count` messages have an increasing `data["_fifo_seq"]` |
 | `assert_session_propagated_unchanged(master, field, value, msg_type=None)` | each injected message has `session[field] == value` |
-| `assert_source_hidden(satellite, generic_id="hive", msg_type=None, timeout=2.0)` | `context.source` at the satellite is `generic_id` |
+| `assert_source_hidden(satellite, generic_id="hive", msg_type=None, timeout=2.0)` | `context.source` of the last incoming message of the type at the satellite is `generic_id`. `msg_type` is a `HiveMessageType` value, and `None` means `bus` |
 
 ---
 [← Build a topology](topologies.md) · [Home](index.md) · [Next →](pytest.md)
